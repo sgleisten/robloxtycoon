@@ -1,7 +1,60 @@
-return {
-	{ name = "Peppermint Candles", basePrice = 18, restockCost = 8 },
-	{ name = "Hand Knit Scarves", basePrice = 24, restockCost = 10 },
-	{ name = "Snowglobe Kits", basePrice = 30, restockCost = 13 },
-	{ name = "Holiday Cookie Boxes", basePrice = 20, restockCost = 9 },
-	{ name = "Ornament Paint Sets", basePrice = 26, restockCost = 11 },
+local Products = {
+	{
+		id = "candles",
+		name = "Peppermint Candles",
+		basePrice = 18,
+		restockCost = 8,
+		baseDemand = 0.75,
+		theme = "Warm",
+	},
+	{
+		id = "scarves",
+		name = "Hand Knit Scarves",
+		basePrice = 24,
+		restockCost = 10,
+		baseDemand = 0.62,
+		theme = "Cozy",
+	},
+	{
+		id = "snowglobes",
+		name = "Snowglobe Kits",
+		basePrice = 30,
+		restockCost = 13,
+		baseDemand = 0.52,
+		theme = "Premium",
+	},
+	{
+		id = "cookies",
+		name = "Holiday Cookie Boxes",
+		basePrice = 20,
+		restockCost = 9,
+		baseDemand = 0.84,
+		theme = "Popular",
+	},
+	{
+		id = "ornaments",
+		name = "Ornament Paint Sets",
+		basePrice = 26,
+		restockCost = 11,
+		baseDemand = 0.66,
+		theme = "Creative",
+	},
+	{
+		id = "soap",
+		name = "Winter Soap Bars",
+		basePrice = 22,
+		restockCost = 9,
+		baseDemand = 0.73,
+		theme = "Handmade",
+	},
+	{
+		id = "wreaths",
+		name = "Mini Pine Wreaths",
+		basePrice = 34,
+		restockCost = 15,
+		baseDemand = 0.45,
+		theme = "Luxury",
+	},
 }
+
+return Products
