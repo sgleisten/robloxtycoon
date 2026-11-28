@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local DataStoreService = game:GetService("DataStoreService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
@@ -9,17 +10,17 @@ local Products = require(Shared:WaitForChild("Products"))
 local remotesFolder = ReplicatedStorage:WaitForChild("Remotes")
 
 local function ensureRemote(name, className)
-	local remote = remotesFolder:FindFirstChild(name)
-	if remote and remote.ClassName == className then
-		return remote
+	local existing = remotesFolder:FindFirstChild(name)
+	if existing and existing.ClassName == className then
+		return existing
 	end
-	if remote then
-		remote:Destroy()
+	if existing then
+		existing:Destroy()
 	end
-	local instance = Instance.new(className)
-	instance.Name = name
-	instance.Parent = remotesFolder
-	return instance
+	local remote = Instance.new(className)
+	remote.Name = name
+	remote.Parent = remotesFolder
+	return remote
 end
 
 local vendorStatusRemote = ensureRemote("VendorStatus", "RemoteEvent")
@@ -34,19 +35,24 @@ if not fairGround then
 	fairGround = Instance.new("Part")
 	fairGround.Name = "CraftFairGround"
 	fairGround.Anchored = true
-	fairGround.Size = Vector3.new(260, 2, 260)
+	fairGround.Size = Vector3.new(280, 2, 280)
 	fairGround.Position = Vector3.new(0, -1, 0)
 	fairGround.Material = Enum.Material.Snow
 	fairGround.Color = Color3.fromRGB(242, 242, 255)
 	fairGround.Parent = workspace
 end
 
+local npcFolder = workspace:FindFirstChild("CraftFairNPCs") or Instance.new("Folder")
+npcFolder.Name = "CraftFairNPCs"
+npcFolder.Parent = workspace
+
 local playerStates = {}
 local stalls = {}
+local stallWaypoints = {}
 
 local dataStore
 pcall(function()
-	dataStore = DataStoreService:GetDataStore("HolidayCraftFairTycoonV2")
+	dataStore = DataStoreService:GetDataStore("HolidayCraftFairTycoonV3")
 end)
 
 local seasonStates = {
@@ -57,6 +63,8 @@ local seasonStates = {
 }
 local activeSeasonIndex = 1
 local seasonChangedAt = os.clock()
+
+local stallTierRequired = { 1, 1, 2, 2, 3, 3 }
 
 local function getStockCapacity(level)
 	return 8 + ((level - 1) * 5)
@@ -74,51 +82,67 @@ local function getStallForPlayer(player)
 	return stalls[state.stallId]
 end
 
-local function getProductSummary()
-	local summary = {}
-	for index, product in ipairs(Products) do
-		table.insert(summary, {
-			index = index,
-			name = product.name,
-			basePrice = product.basePrice,
-			restockCost = product.restockCost,
-		})
-	end
-	return summary
-end
-
 local function setCoins(player, amount)
 	local state = playerStates[player]
-	if not state then
-		return
-	end
+	if not state then return end
 	state.coins = math.max(0, math.floor(amount))
-	local leaderstats = player:FindFirstChild("leaderstats")
-	local coinValue = leaderstats and leaderstats:FindFirstChild("Coins")
+	local ls = player:FindFirstChild("leaderstats")
+	local coinValue = ls and ls:FindFirstChild("Coins")
 	if coinValue then
 		coinValue.Value = state.coins
 	end
 end
 
 local function setReputation(player, amount)
-	local leaderstats = player:FindFirstChild("leaderstats")
-	local repValue = leaderstats and leaderstats:FindFirstChild("Reputation")
+	local state = playerStates[player]
+	if not state then return end
+	state.reputation = amount
+	local ls = player:FindFirstChild("leaderstats")
+	local repValue = ls and ls:FindFirstChild("Reputation")
 	if repValue then
-		repValue.Value = amount
+		repValue.Value = math.floor(state.reputation)
 	end
+end
+
+local function setPrestige(player, points)
+	local state = playerStates[player]
+	if not state then return end
+	state.prestigePoints = points
+	local ls = player:FindFirstChild("leaderstats")
+	local pValue = ls and ls:FindFirstChild("Prestige")
+	if pValue then
+		pValue.Value = points
+	end
+end
+
+local function getProductByIndex(index)
+	return Products[math.clamp(index, 1, #Products)]
+end
+
+local function nextAvailableProduct(currentIndex, unlockedTier)
+	local attempts = #Products
+	local idx = currentIndex
+	while attempts > 0 do
+		idx += 1
+		if idx > #Products then idx = 1 end
+		local p = Products[idx]
+		if (p.tierRequired or 1) <= unlockedTier then
+			return idx
+		end
+		attempts -= 1
+	end
+	return currentIndex
 end
 
 local function updateBillboard(stall)
 	local ownerName = "Available"
-	if stall.owner then
-		ownerName = stall.owner.DisplayName
-	end
-	local product = Products[stall.productIndex]
+	if stall.owner then ownerName = stall.owner.DisplayName end
+	local product = getProductByIndex(stall.productIndex)
 	local season = seasonStates[activeSeasonIndex]
 	stall.label.Text = string.format(
-		"Stall %d (%s)\nOwner: %s\nItem: %s\nPrice: %d\nStock: %d/%d\nMkt Lv.%d | Qual Lv.%d\nSeason: %s",
+		"Stall %d (Tier %d)\nOwner: %s\nItem: %s\nPrice: %d\nStock: %d/%d\nMkt %d | Qual %d\nSeason: %s",
 		stall.id,
-		stall.themeName,
+		stall.requiredTier,
 		ownerName,
 		product.name,
 		stall.price,
@@ -130,29 +154,46 @@ local function updateBillboard(stall)
 	)
 end
 
+local function productSummaryForTier(unlockedTier)
+	local out = {}
+	for index, p in ipairs(Products) do
+		table.insert(out, {
+			index = index,
+			name = p.name,
+			basePrice = p.basePrice,
+			restockCost = p.restockCost,
+			tierRequired = p.tierRequired or 1,
+			locked = (p.tierRequired or 1) > unlockedTier,
+		})
+	end
+	return out
+end
+
 local function sendStatus(player, message, openManager)
 	local state = playerStates[player]
-	if not state then
-		return
-	end
+	if not state then return end
 
+	local stall = getStallForPlayer(player)
 	local season = seasonStates[activeSeasonIndex]
 	local payload = {
 		coins = state.coins,
 		totalEarnings = state.totalEarnings,
 		reputation = state.reputation,
+		prestigePoints = state.prestigePoints,
+		unlockedBoothTier = state.unlockedBoothTier,
 		seasonName = season.name,
-		seasonDemandBonus = season.demandBonus,
 		message = message or "",
 		openManager = openManager == true,
-		products = getProductSummary(),
+		products = productSummaryForTier(state.unlockedBoothTier),
+		nextTierCost = Config.BOOTH_TIER_UNLOCK_COSTS[state.unlockedBoothTier + 1],
+		prestigeMinEarnings = Config.PRESTIGE_MIN_EARNINGS,
 	}
 
-	local stall = getStallForPlayer(player)
 	if stall then
-		local product = Products[stall.productIndex]
+		local product = getProductByIndex(stall.productIndex)
 		payload.stallName = "Stall " .. stall.id
 		payload.stallId = stall.id
+		payload.requiredTier = stall.requiredTier
 		payload.productName = product.name
 		payload.productIndex = stall.productIndex
 		payload.price = stall.price
@@ -175,25 +216,23 @@ end
 
 local function resetStall(stall)
 	stall.owner = nil
-	stall.productIndex = stall.defaultProductIndex
-	stall.price = Products[stall.productIndex].basePrice
-	stall.stock = 0
 	stall.capacityLevel = 1
 	stall.maxStock = getStockCapacity(1)
 	stall.marketingLevel = 1
 	stall.qualityLevel = 1
 	stall.salesCount = 0
+	stall.stock = 0
+	stall.productIndex = 1
+	stall.price = getProductByIndex(stall.productIndex).basePrice
 	updateBillboard(stall)
 end
 
 local function releaseStall(stall)
-	if not stall.owner then
-		return
-	end
+	if not stall.owner then return end
 	local owner = stall.owner
-	local state = playerStates[owner]
-	if state then
-		state.stallId = nil
+	local ownerState = playerStates[owner]
+	if ownerState then
+		ownerState.stallId = nil
 		sendStatus(owner, "You released your stall.")
 	end
 	resetStall(stall)
@@ -206,44 +245,49 @@ local function requireOwnership(player)
 		return nil
 	end
 	if stall.owner ~= player then
-		sendStatus(player, "You do not own this stall.")
+		sendStatus(player, "Only the owner can do that.")
 		return nil
 	end
 	return stall
 end
 
 local function tryLoadPlayerData(player)
-	if not dataStore then
-		return nil
-	end
+	if not dataStore then return nil end
 	local ok, result = pcall(function()
 		return dataStore:GetAsync("player_" .. player.UserId)
 	end)
-	if ok and type(result) == "table" then
-		return result
-	end
+	if ok and type(result) == "table" then return result end
 	return nil
 end
 
 local function savePlayerData(player)
-	if not dataStore then
-		return
-	end
+	if not dataStore then return end
 	local state = playerStates[player]
-	if not state then
-		return
-	end
+	if not state then return end
 	local payload = {
 		coins = state.coins,
 		totalEarnings = state.totalEarnings,
 		reputation = state.reputation,
+		prestigePoints = state.prestigePoints,
+		unlockedBoothTier = state.unlockedBoothTier,
 	}
 	pcall(function()
 		dataStore:SetAsync("player_" .. player.UserId, payload)
 	end)
 end
 
-local function buildStall(stallId, position, themeName, defaultProductIndex)
+local function makePrompt(parent, actionText)
+	local p = Instance.new("ProximityPrompt")
+	p.ActionText = actionText
+	p.ObjectText = "Holiday Booth"
+	p.HoldDuration = 0
+	p.RequiresLineOfSight = false
+	p.MaxActivationDistance = 10
+	p.Parent = parent
+	return p
+end
+
+local function buildStall(stallId, position, themeName, requiredTier)
 	local model = Instance.new("Model")
 	model.Name = "Stall_" .. stallId
 
@@ -262,7 +306,9 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 	roof.Size = Vector3.new(19, 1, 15)
 	roof.Position = position + Vector3.new(0, 8, 0)
 	roof.Material = Enum.Material.Fabric
-	roof.Color = Color3.fromRGB(220, 41, 64)
+	roof.Color = (requiredTier == 1 and Color3.fromRGB(220, 41, 64))
+		or (requiredTier == 2 and Color3.fromRGB(52, 131, 212))
+		or Color3.fromRGB(140, 89, 212)
 	roof.Parent = model
 
 	local sign = Instance.new("Part")
@@ -298,27 +344,16 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 	title.BackgroundTransparency = 1
 	title.Size = UDim2.fromOffset(250, 30)
 	title.Position = UDim2.fromOffset(5, -30)
-	title.Text = themeName
+	title.Text = themeName .. " (Tier " .. tostring(requiredTier) .. ")"
 	title.TextColor3 = Color3.fromRGB(255, 213, 147)
 	title.Font = Enum.Font.GothamBlack
 	title.TextScaled = true
 	title.Parent = billboard
 
-	local function newPrompt(actionText)
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.ActionText = actionText
-		prompt.ObjectText = "Holiday Booth"
-		prompt.HoldDuration = 0
-		prompt.RequiresLineOfSight = false
-		prompt.MaxActivationDistance = 10
-		prompt.Parent = sign
-		return prompt
-	end
-
-	local promptClaim = newPrompt("Claim Stall")
-	local promptManage = newPrompt("Manage Stall")
-	local promptLeave = newPrompt("Leave Stall")
-	local promptBrowse = newPrompt("Browse Vendor")
+	local claimPrompt = makePrompt(sign, "Claim Stall")
+	local managePrompt = makePrompt(sign, "Manage Stall")
+	local leavePrompt = makePrompt(sign, "Leave Stall")
+	local browsePrompt = makePrompt(sign, "Browse Vendor")
 
 	model.Parent = stallsFolder
 
@@ -328,9 +363,9 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		label = label,
 		owner = nil,
 		themeName = themeName,
-		defaultProductIndex = defaultProductIndex,
-		productIndex = defaultProductIndex,
-		price = Products[defaultProductIndex].basePrice,
+		requiredTier = requiredTier,
+		productIndex = 1,
+		price = getProductByIndex(1).basePrice,
 		stock = 0,
 		capacityLevel = 1,
 		maxStock = getStockCapacity(1),
@@ -339,13 +374,17 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		salesCount = 0,
 	}
 	stalls[stallId] = stall
+	table.insert(stallWaypoints, position + Vector3.new(0, 2, 0))
 	updateBillboard(stall)
 
-	promptClaim.Triggered:Connect(function(player)
+	claimPrompt.Triggered:Connect(function(player)
 		local state = playerStates[player]
-		if not state then
+		if not state then return end
+		if state.unlockedBoothTier < stall.requiredTier then
+			sendStatus(player, "You need booth tier " .. stall.requiredTier .. " to claim this stall.")
 			return
 		end
+
 		if stall.owner and stall.owner ~= player then
 			sendStatus(player, "This stall is already taken.")
 			return
@@ -359,15 +398,17 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		if stall.owner ~= player then
 			stall.owner = player
 			stall.stock = stall.maxStock
-			stall.price = Products[stall.productIndex].basePrice
+			local newProductIndex = nextAvailableProduct(0, state.unlockedBoothTier)
+			stall.productIndex = newProductIndex
+			stall.price = getProductByIndex(stall.productIndex).basePrice
 			state.stallId = stall.id
 			updateBillboard(stall)
 		end
 
-		sendStatus(player, "Stall claimed. Open Manage Stall to tune your business!", true)
+		sendStatus(player, "Stall claimed. Open Manage Stall to run your business!", true)
 	end)
 
-	promptManage.Triggered:Connect(function(player)
+	managePrompt.Triggered:Connect(function(player)
 		if stall.owner ~= player then
 			sendStatus(player, "Only the owner can manage this stall.")
 			return
@@ -375,7 +416,7 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		sendStatus(player, "Management panel opened.", true)
 	end)
 
-	promptLeave.Triggered:Connect(function(player)
+	leavePrompt.Triggered:Connect(function(player)
 		if stall.owner ~= player then
 			sendStatus(player, "You do not own this stall.")
 			return
@@ -383,27 +424,25 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		releaseStall(stall)
 	end)
 
-	promptBrowse.Triggered:Connect(function(player)
+	browsePrompt.Triggered:Connect(function(player)
 		if not stall.owner then
-			sendStatus(player, "This stall is available for claiming.")
+			sendStatus(player, "This stall is available.")
 			return
 		end
 		if stall.owner == player then
-			sendStatus(player, "That is your own stall.")
+			sendStatus(player, "That's your own stall.")
 			return
 		end
 
 		local buyerState = playerStates[player]
 		local sellerState = playerStates[stall.owner]
-		if not buyerState or not sellerState then
-			return
-		end
+		if not buyerState or not sellerState then return end
 		if stall.stock <= 0 then
-			sendStatus(player, "This vendor is currently out of stock.")
+			sendStatus(player, "Vendor is out of stock.")
 			return
 		end
 		if buyerState.coins < stall.price then
-			sendStatus(player, "Not enough coins to buy from this vendor.")
+			sendStatus(player, "Not enough coins.")
 			return
 		end
 
@@ -412,12 +451,11 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		stall.stock -= 1
 		stall.salesCount += 1
 		sellerState.totalEarnings += stall.price
-		sellerState.reputation += 0.05
-		setReputation(stall.owner, math.floor(sellerState.reputation))
+		setReputation(stall.owner, sellerState.reputation + 0.05)
 
 		updateBillboard(stall)
-		sendStatus(player, "Purchase complete! Enjoy your " .. Products[stall.productIndex].name .. ".")
-		sendStatus(stall.owner, player.DisplayName .. " purchased from your stall.")
+		sendStatus(player, "Purchase complete: " .. getProductByIndex(stall.productIndex).name)
+		sendStatus(stall.owner, player.DisplayName .. " bought from your stall.")
 	end)
 end
 
@@ -435,8 +473,7 @@ local function createMap()
 		local angle = ((i - 1) / Config.STALL_COUNT) * math.pi * 2
 		local x = math.cos(angle) * Config.STALL_RADIUS
 		local z = math.sin(angle) * Config.STALL_RADIUS
-		local defaultProductIndex = ((i - 1) % #Products) + 1
-		buildStall(i, Vector3.new(x, 3, z), themes[i] or ("Booth " .. i), defaultProductIndex)
+		buildStall(i, Vector3.new(x, 3, z), themes[i] or ("Booth " .. i), stallTierRequired[i] or 1)
 	end
 
 	local center = Instance.new("Part")
@@ -447,116 +484,166 @@ local function createMap()
 	center.Material = Enum.Material.Brick
 	center.Color = Color3.fromRGB(224, 214, 204)
 	center.Parent = stallsFolder
+
+	local spawn = workspace:FindFirstChild("SpawnLocation") or Instance.new("SpawnLocation")
+	spawn.Size = Vector3.new(8, 1, 8)
+	spawn.Position = Vector3.new(0, 3, 0)
+	spawn.Anchored = true
+	spawn.Parent = workspace
+end
+
+local function spawnNPCShoppers()
+	for i = 1, Config.NPC_COUNT do
+		local npc = Instance.new("Part")
+		npc.Name = "Shopper_" .. i
+		npc.Shape = Enum.PartType.Ball
+		npc.Anchored = true
+		npc.CanCollide = false
+		npc.Size = Vector3.new(2, 2, 2)
+		npc.Color = Color3.fromRGB(math.random(80, 255), math.random(80, 255), math.random(80, 255))
+		npc.Position = stallWaypoints[((i - 1) % #stallWaypoints) + 1]
+		npc.Parent = npcFolder
+
+		task.spawn(function()
+			local idx = ((i - 1) % #stallWaypoints) + 1
+			while npc.Parent do
+				idx += 1
+				if idx > #stallWaypoints then idx = 1 end
+				local target = stallWaypoints[idx]
+				local tween = TweenService:Create(npc, TweenInfo.new(Config.NPC_MOVE_SECONDS, Enum.EasingStyle.Linear), { Position = target })
+				tween:Play()
+				tween.Completed:Wait()
+				task.wait(math.random() * 1.3)
+			end
+		end)
+	end
 end
 
 createMap()
+spawnNPCShoppers()
 
 vendorActionRemote.OnServerInvoke = function(player, action, params)
 	params = params or {}
-	local stall = requireOwnership(player)
-	if not stall then
-		return { ok = false, message = "You need to claim a stall first." }
-	end
-
 	local state = playerStates[player]
 	if not state then
-		return { ok = false, message = "Player state unavailable." }
+		return { ok = false, message = "State unavailable." }
+	end
+
+	if action == "unlockBoothTier" then
+		local nextTier = state.unlockedBoothTier + 1
+		local unlockCost = Config.BOOTH_TIER_UNLOCK_COSTS[nextTier]
+		if not unlockCost then
+			return { ok = false, message = "Booth tiers already maxed." }
+		end
+		if state.coins < unlockCost then
+			return { ok = false, message = "Need " .. unlockCost .. " coins to unlock tier " .. nextTier .. "." }
+		end
+		setCoins(player, state.coins - unlockCost)
+		state.unlockedBoothTier = nextTier
+		sendStatus(player, "Unlocked booth tier " .. nextTier .. "!")
+		return { ok = true, message = "Booth tier unlocked." }
+	end
+
+	if action == "prestige" then
+		if state.totalEarnings < Config.PRESTIGE_MIN_EARNINGS then
+			return { ok = false, message = "Need lifetime earnings of " .. Config.PRESTIGE_MIN_EARNINGS .. " to prestige." }
+		end
+
+		local stall = getStallForPlayer(player)
+		if stall then
+			releaseStall(stall)
+		end
+
+		local newPrestige = state.prestigePoints + Config.PRESTIGE_REWARD_POINTS
+		setPrestige(player, newPrestige)
+		state.totalEarnings = 0
+		state.unlockedBoothTier = 1
+		setReputation(player, Config.STARTING_REPUTATION)
+		setCoins(player, Config.STARTING_COINS + math.floor(Config.STARTING_COINS * newPrestige * Config.PRESTIGE_COIN_BONUS_PER_POINT))
+
+		sendStatus(player, "Prestige complete! Permanent income bonus increased.")
+		return { ok = true, message = "Prestige complete." }
+	end
+
+	local stall = requireOwnership(player)
+	if not stall then
+		return { ok = false, message = "Claim a stall first." }
 	end
 
 	if action == "cycleProduct" then
-		stall.productIndex += 1
-		if stall.productIndex > #Products then
-			stall.productIndex = 1
-		end
-		stall.price = Products[stall.productIndex].basePrice
+		local nextIndex = nextAvailableProduct(stall.productIndex, state.unlockedBoothTier)
+		stall.productIndex = nextIndex
+		stall.price = getProductByIndex(nextIndex).basePrice
 		updateBillboard(stall)
-		sendStatus(player, "Now selling " .. Products[stall.productIndex].name .. ".")
+		sendStatus(player, "Now selling " .. getProductByIndex(nextIndex).name .. ".")
 		return { ok = true, message = "Product changed." }
 
 	elseif action == "setPrice" then
-		local product = Products[stall.productIndex]
-		local requestedPrice = tonumber(params.price)
-		if not requestedPrice then
-			return { ok = false, message = "Enter a valid numeric price." }
+		local p = getProductByIndex(stall.productIndex)
+		local requested = tonumber(params.price)
+		if not requested then return { ok = false, message = "Enter a valid number." } end
+		requested = math.floor(requested)
+		local minPrice = math.max(1, p.basePrice - Config.PRICE_DISCOUNT_CAP)
+		local maxPrice = p.basePrice + Config.PRICE_BONUS_CAP
+		if requested < minPrice or requested > maxPrice then
+			return { ok = false, message = "Price must be between " .. minPrice .. " and " .. maxPrice .. "." }
 		end
-		local minPrice = math.max(1, product.basePrice - Config.PRICE_DISCOUNT_CAP)
-		local maxPrice = product.basePrice + Config.PRICE_BONUS_CAP
-		requestedPrice = math.floor(requestedPrice)
-
-		if requestedPrice < minPrice or requestedPrice > maxPrice then
-			return { ok = false, message = string.format("Price must be between %d and %d.", minPrice, maxPrice) }
-		end
-
-		stall.price = requestedPrice
+		stall.price = requested
 		updateBillboard(stall)
-		sendStatus(player, "Price updated to " .. requestedPrice .. " coins.")
+		sendStatus(player, "Price updated.")
 		return { ok = true, message = "Price updated." }
 
 	elseif action == "restock" then
 		if stall.stock >= stall.maxStock then
 			return { ok = false, message = "Stock is already full." }
 		end
-		local product = Products[stall.productIndex]
+		local p = getProductByIndex(stall.productIndex)
 		local units = math.min(Config.RESTOCK_BATCH, stall.maxStock - stall.stock)
-		local totalCost = units * product.restockCost
-
-		if state.coins < totalCost then
-			return { ok = false, message = "Not enough coins to restock." }
+		local cost = units * p.restockCost
+		if state.coins < cost then
+			return { ok = false, message = "Not enough coins." }
 		end
-
-		setCoins(player, state.coins - totalCost)
+		setCoins(player, state.coins - cost)
 		stall.stock += units
 		updateBillboard(stall)
-		sendStatus(player, string.format("Restocked %d units for %d coins.", units, totalCost))
+		sendStatus(player, "Restocked " .. units .. " units.")
 		return { ok = true, message = "Restocked." }
 
 	elseif action == "upgradeCapacity" then
 		if stall.capacityLevel >= Config.MAX_STOCK_LEVEL then
-			return { ok = false, message = "Capacity is already max level." }
+			return { ok = false, message = "Stock capacity maxed." }
 		end
-
 		local cost = getUpgradeCost(stall.capacityLevel, Config.STOCK_LEVEL_COST_MULTIPLIER)
-		if state.coins < cost then
-			return { ok = false, message = "Not enough coins for this upgrade." }
-		end
-
+		if state.coins < cost then return { ok = false, message = "Not enough coins." } end
 		setCoins(player, state.coins - cost)
 		stall.capacityLevel += 1
 		stall.maxStock = getStockCapacity(stall.capacityLevel)
 		updateBillboard(stall)
-		sendStatus(player, "Capacity upgraded to level " .. stall.capacityLevel .. ".")
+		sendStatus(player, "Capacity upgraded.")
 		return { ok = true, message = "Capacity upgraded." }
 
 	elseif action == "upgradeMarketing" then
 		if stall.marketingLevel >= Config.MAX_MARKETING_LEVEL then
-			return { ok = false, message = "Marketing is already max level." }
+			return { ok = false, message = "Marketing maxed." }
 		end
-
 		local cost = getUpgradeCost(stall.marketingLevel, Config.MARKETING_LEVEL_COST_MULTIPLIER)
-		if state.coins < cost then
-			return { ok = false, message = "Not enough coins for this upgrade." }
-		end
-
+		if state.coins < cost then return { ok = false, message = "Not enough coins." } end
 		setCoins(player, state.coins - cost)
 		stall.marketingLevel += 1
 		updateBillboard(stall)
-		sendStatus(player, "Marketing upgraded to level " .. stall.marketingLevel .. ".")
+		sendStatus(player, "Marketing upgraded.")
 		return { ok = true, message = "Marketing upgraded." }
 
 	elseif action == "upgradeQuality" then
 		if stall.qualityLevel >= Config.MAX_QUALITY_LEVEL then
-			return { ok = false, message = "Product quality is already max level." }
+			return { ok = false, message = "Quality maxed." }
 		end
-
 		local cost = getUpgradeCost(stall.qualityLevel, Config.QUALITY_LEVEL_COST_MULTIPLIER)
-		if state.coins < cost then
-			return { ok = false, message = "Not enough coins for this upgrade." }
-		end
-
+		if state.coins < cost then return { ok = false, message = "Not enough coins." } end
 		setCoins(player, state.coins - cost)
 		stall.qualityLevel += 1
 		updateBillboard(stall)
-		sendStatus(player, "Quality upgraded to level " .. stall.qualityLevel .. ".")
+		sendStatus(player, "Quality upgraded.")
 		return { ok = true, message = "Quality upgraded." }
 	end
 
@@ -569,21 +656,18 @@ task.spawn(function()
 
 		if os.clock() - seasonChangedAt > Config.SEASON_LENGTH_SECONDS then
 			activeSeasonIndex += 1
-			if activeSeasonIndex > #seasonStates then
-				activeSeasonIndex = 1
-			end
+			if activeSeasonIndex > #seasonStates then activeSeasonIndex = 1 end
 			seasonChangedAt = os.clock()
 		end
 
 		for _, stall in pairs(stalls) do
 			if stall.owner and stall.stock > 0 then
-				local product = Products[stall.productIndex]
 				local state = playerStates[stall.owner]
-
+				local p = getProductByIndex(stall.productIndex)
 				if state then
 					local seasonBonus = seasonStates[activeSeasonIndex].demandBonus
-					local pricePressure = (stall.price - product.basePrice) / math.max(1, product.basePrice)
-					local demandScore = product.baseDemand
+					local pricePressure = (stall.price - p.basePrice) / math.max(1, p.basePrice)
+					local demandScore = p.baseDemand
 						+ (stall.marketingLevel * 0.08)
 						+ (stall.qualityLevel * 0.06)
 						+ seasonBonus
@@ -592,16 +676,16 @@ task.spawn(function()
 
 					if demandScore > 0.68 then
 						local unitsSold = math.min(stall.stock, math.max(1, math.floor(demandScore * 2)))
-						local revenue = unitsSold * stall.price
+						local prestigeMultiplier = 1 + (state.prestigePoints * Config.PRESTIGE_COIN_BONUS_PER_POINT)
+						local revenue = math.floor(unitsSold * stall.price * prestigeMultiplier)
 						stall.stock -= unitsSold
 						stall.salesCount += unitsSold
 						state.totalEarnings += revenue
-						state.reputation += (0.03 * unitsSold)
+						setReputation(stall.owner, state.reputation + (0.03 * unitsSold))
 						setCoins(stall.owner, state.coins + revenue)
-						setReputation(stall.owner, math.floor(state.reputation))
 
 						updateBillboard(stall)
-						sendStatus(stall.owner, string.format("%d shoppers bought %d %s for %d coins.", unitsSold, unitsSold, product.name, revenue))
+						sendStatus(stall.owner, string.format("%d shoppers bought %d %s (+%d coins).", unitsSold, unitsSold, p.name, revenue))
 					end
 				end
 			end
@@ -610,46 +694,56 @@ task.spawn(function()
 end)
 
 Players.PlayerAdded:Connect(function(player)
-	local loadedData = tryLoadPlayerData(player)
-	local startingCoins = Config.STARTING_COINS
-	local totalEarnings = 0
-	local startingReputation = Config.STARTING_REPUTATION
+	local saved = tryLoadPlayerData(player)
 
-	if loadedData then
-		startingCoins = tonumber(loadedData.coins) or startingCoins
-		totalEarnings = tonumber(loadedData.totalEarnings) or totalEarnings
-		startingReputation = tonumber(loadedData.reputation) or startingReputation
+	local coins = Config.STARTING_COINS
+	local totalEarnings = 0
+	local reputation = Config.STARTING_REPUTATION
+	local prestigePoints = 0
+	local unlockedBoothTier = 1
+
+	if saved then
+		coins = tonumber(saved.coins) or coins
+		totalEarnings = tonumber(saved.totalEarnings) or totalEarnings
+		reputation = tonumber(saved.reputation) or reputation
+		prestigePoints = tonumber(saved.prestigePoints) or prestigePoints
+		unlockedBoothTier = tonumber(saved.unlockedBoothTier) or unlockedBoothTier
 	end
 
-	local leaderstats = Instance.new("Folder")
-	leaderstats.Name = "leaderstats"
-	leaderstats.Parent = player
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	ls.Parent = player
 
-	local coinsValue = Instance.new("IntValue")
-	coinsValue.Name = "Coins"
-	coinsValue.Value = math.floor(startingCoins)
-	coinsValue.Parent = leaderstats
+	local c = Instance.new("IntValue")
+	c.Name = "Coins"
+	c.Value = math.floor(coins)
+	c.Parent = ls
 
-	local reputationValue = Instance.new("IntValue")
-	reputationValue.Name = "Reputation"
-	reputationValue.Value = math.floor(startingReputation)
-	reputationValue.Parent = leaderstats
+	local r = Instance.new("IntValue")
+	r.Name = "Reputation"
+	r.Value = math.floor(reputation)
+	r.Parent = ls
+
+	local p = Instance.new("IntValue")
+	p.Name = "Prestige"
+	p.Value = math.floor(prestigePoints)
+	p.Parent = ls
 
 	playerStates[player] = {
-		coins = math.floor(startingCoins),
+		coins = math.floor(coins),
 		stallId = nil,
 		totalEarnings = math.floor(totalEarnings),
-		reputation = startingReputation,
+		reputation = reputation,
+		prestigePoints = math.floor(prestigePoints),
+		unlockedBoothTier = math.floor(unlockedBoothTier),
 	}
 
-	sendStatus(player, "Welcome to the craft fair! Claim a stall to begin.")
+	sendStatus(player, "Welcome! Claim a Tier 1 stall, then use Manage Stall.")
 end)
 
 Players.PlayerRemoving:Connect(function(player)
 	local stall = getStallForPlayer(player)
-	if stall then
-		releaseStall(stall)
-	end
+	if stall then releaseStall(stall) end
 	savePlayerData(player)
 	playerStates[player] = nil
 end)
