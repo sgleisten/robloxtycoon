@@ -194,6 +194,10 @@ local function updateStallVisuals(stall)
 	local isClaimed = stall.owner ~= nil
 	stall.claimMarker.Enabled = not isClaimed
 	stall.ownerHighlight.Visible = isClaimed
+	stall.promptClaim.Enabled = not isClaimed
+	stall.promptManage.Enabled = isClaimed
+	stall.promptLeave.Enabled = isClaimed
+	stall.promptBrowse.Enabled = isClaimed
 end
 
 local function updateBillboard(stall)
@@ -428,6 +432,7 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		prompt.ObjectText = "Holiday Booth"
 		prompt.HoldDuration = 0
 		prompt.RequiresLineOfSight = false
+		prompt.MaxActivationDistance = 12
 		prompt.Parent = sign
 		return prompt
 	end
@@ -457,6 +462,10 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		marketingLevel = 1,
 		qualityLevel = 1,
 		salesCount = 0,
+		promptClaim = promptClaim,
+		promptManage = promptManage,
+		promptLeave = promptLeave,
+		promptBrowse = promptBrowse,
 	}
 	stalls[stallId] = stall
 	updateBillboard(stall)
@@ -476,7 +485,8 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 		end
 		if stall.owner ~= player then
 			stall.owner = player
-			stall.stock = stall.maxStock
+			-- Hotfix: start partially stocked so Restock has immediate purpose.
+			stall.stock = math.max(2, math.floor(stall.maxStock * 0.4))
 			stall.price = Products[stall.productIndex].basePrice
 			state.stallId = stall.id
 			updateBillboard(stall)
@@ -616,13 +626,17 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 		local product = Products[stall.productIndex]
 		local requestedPrice = tonumber(params.price)
 		if not requestedPrice then
-			return { ok = false, message = "Enter a valid numeric price." }
+			local msg = "Set Price failed: enter a number first."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		local minPrice = math.max(1, product.basePrice - Config.PRICE_DISCOUNT_CAP)
 		local maxPrice = product.basePrice + Config.PRICE_BONUS_CAP
 		requestedPrice = math.floor(requestedPrice)
 		if requestedPrice < minPrice or requestedPrice > maxPrice then
-			return { ok = false, message = string.format("Price must be between %d and %d.", minPrice, maxPrice) }
+			local msg = string.format("Set Price failed: choose %d to %d.", minPrice, maxPrice)
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		stall.price = requestedPrice
 		updateBillboard(stall)
@@ -636,13 +650,17 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "restock" then
 		if stall.stock >= stall.maxStock then
-			return { ok = false, message = "Stock is already full." }
+			local msg = "Restock skipped: inventory is already full."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		local product = Products[stall.productIndex]
 		local units = math.min(Config.RESTOCK_BATCH, stall.maxStock - stall.stock)
 		local totalCost = units * product.restockCost
 		if state.coins < totalCost then
-			return { ok = false, message = "Not enough coins to restock." }
+			local msg = "Restock failed: not enough coins."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		setCoins(player, state.coins - totalCost)
 		stall.stock += units
@@ -657,11 +675,15 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "upgradeCapacity" then
 		if stall.capacityLevel >= Config.MAX_STOCK_LEVEL then
-			return { ok = false, message = "Capacity is already max level." }
+			local msg = "Upgrade failed: stock capacity already max."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		local cost = getUpgradeCost(stall.capacityLevel, Config.STOCK_LEVEL_COST_MULTIPLIER)
 		if state.coins < cost then
-			return { ok = false, message = "Not enough coins for this upgrade." }
+			local msg = "Upgrade failed: not enough coins."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		setCoins(player, state.coins - cost)
 		stall.capacityLevel += 1
@@ -672,11 +694,15 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "upgradeMarketing" then
 		if stall.marketingLevel >= Config.MAX_MARKETING_LEVEL then
-			return { ok = false, message = "Marketing is already max level." }
+			local msg = "Upgrade failed: marketing already max."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		local cost = getUpgradeCost(stall.marketingLevel, Config.MARKETING_LEVEL_COST_MULTIPLIER)
 		if state.coins < cost then
-			return { ok = false, message = "Not enough coins for this upgrade." }
+			local msg = "Upgrade failed: not enough coins."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		setCoins(player, state.coins - cost)
 		stall.marketingLevel += 1
@@ -686,11 +712,15 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "upgradeQuality" then
 		if stall.qualityLevel >= Config.MAX_QUALITY_LEVEL then
-			return { ok = false, message = "Product quality is already max level." }
+			local msg = "Upgrade failed: quality already max."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		local cost = getUpgradeCost(stall.qualityLevel, Config.QUALITY_LEVEL_COST_MULTIPLIER)
 		if state.coins < cost then
-			return { ok = false, message = "Not enough coins for this upgrade." }
+			local msg = "Upgrade failed: not enough coins."
+			sendStatus(player, msg)
+			return { ok = false, message = msg }
 		end
 		setCoins(player, state.coins - cost)
 		stall.qualityLevel += 1

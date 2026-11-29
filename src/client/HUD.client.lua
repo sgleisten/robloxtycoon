@@ -153,6 +153,26 @@ managerInfo.TextColor3 = Color3.fromRGB(220, 220, 240)
 managerInfo.Text = "Claim a booth to start setup."
 managerInfo.Parent = managerFrame
 
+local function setButtonsEnabled(enabled)
+	local alpha = enabled and 0 or 0.45
+	local function apply(btn)
+		btn.AutoButtonColor = enabled
+		btn.Active = enabled
+		btn.BackgroundTransparency = alpha
+	end
+	apply(themeButton)
+	apply(cycleButton)
+	apply(restockButton)
+	apply(setPriceButton)
+	apply(capButton)
+	apply(marketingButton)
+	apply(qualityButton)
+
+	priceBox.Active = enabled
+	priceBox.ClearTextOnFocus = false
+	priceBox.BackgroundTransparency = enabled and 0 or 0.35
+end
+
 local function invokeAction(action, payload)
 	local ok, result = pcall(function()
 		return vendorActionRemote:InvokeServer(action, payload)
@@ -186,12 +206,14 @@ local function updateHud(payload)
 	table.insert(lines, "Season Event: " .. tostring(payload.seasonName or "N/A"))
 	table.insert(lines, "Stall: " .. tostring(payload.stallName or "Unclaimed"))
 
-	if payload.productName then
+	local hasStall = payload.productName ~= nil
+	if hasStall then
 		table.insert(lines, "Theme: " .. tostring(payload.themeName or "All"))
 		table.insert(lines, "Product: " .. payload.productName)
 		table.insert(lines, "Price: " .. tostring(payload.price) .. " | Stock: " .. tostring(payload.stock) .. "/" .. tostring(payload.maxStock))
 		managerFrame.Visible = true
 		priceBox.Text = tostring(payload.price or "")
+		setButtonsEnabled(true)
 		managerInfo.Text = string.format(
 			"Setup progress: %d/%d\nStock upgrade: %s | Marketing: %s | Quality: %s\nEach checklist step rewards +%d coins.",
 			tonumber(payload.setupCompleted or 0),
@@ -202,7 +224,9 @@ local function updateHud(payload)
 			tonumber(payload.setupReward or 35)
 		)
 	else
-		managerFrame.Visible = false
+		managerFrame.Visible = true
+		setButtonsEnabled(false)
+		managerInfo.Text = "Claim a booth first. Then buttons unlock automatically."
 	end
 
 	statusText.Text = table.concat(lines, "\n")
