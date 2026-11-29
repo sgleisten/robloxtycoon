@@ -13,19 +13,21 @@ screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
 
 local statusFrame = Instance.new("Frame")
-statusFrame.Size = UDim2.fromOffset(430, 255)
+statusFrame.Name = "StatusPanel"
 statusFrame.Position = UDim2.fromOffset(16, 16)
+statusFrame.Size = UDim2.fromOffset(430, 310)
 statusFrame.BackgroundColor3 = Color3.fromRGB(18, 22, 36)
-statusFrame.BackgroundTransparency = 0.15
+statusFrame.BackgroundTransparency = 0.18
 statusFrame.Parent = screenGui
+
 local statusCorner = Instance.new("UICorner")
 statusCorner.CornerRadius = UDim.new(0, 10)
 statusCorner.Parent = statusFrame
 
 local title = Instance.new("TextLabel")
-title.BackgroundTransparency = 1
 title.Size = UDim2.fromOffset(410, 28)
 title.Position = UDim2.fromOffset(10, 8)
+title.BackgroundTransparency = 1
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Font = Enum.Font.GothamBold
 title.TextColor3 = Color3.fromRGB(255, 228, 173)
@@ -34,45 +36,71 @@ title.Text = "Holiday Craft Fair Tycoon"
 title.Parent = statusFrame
 
 local statusText = Instance.new("TextLabel")
-statusText.BackgroundTransparency = 1
-statusText.Size = UDim2.fromOffset(410, 140)
+statusText.Size = UDim2.fromOffset(410, 90)
 statusText.Position = UDim2.fromOffset(10, 38)
+statusText.BackgroundTransparency = 1
 statusText.TextXAlignment = Enum.TextXAlignment.Left
 statusText.TextYAlignment = Enum.TextYAlignment.Top
 statusText.TextWrapped = true
 statusText.Font = Enum.Font.Gotham
 statusText.TextColor3 = Color3.fromRGB(228, 233, 246)
 statusText.TextSize = 15
-statusText.Text = "Claim a stall to begin."
+statusText.Text = "Claim a stall to start your holiday business."
 statusText.Parent = statusFrame
 
+local checklistTitle = Instance.new("TextLabel")
+checklistTitle.Size = UDim2.fromOffset(410, 20)
+checklistTitle.Position = UDim2.fromOffset(10, 128)
+checklistTitle.BackgroundTransparency = 1
+checklistTitle.TextXAlignment = Enum.TextXAlignment.Left
+checklistTitle.Font = Enum.Font.GothamBold
+checklistTitle.TextColor3 = Color3.fromRGB(202, 235, 255)
+checklistTitle.TextSize = 14
+checklistTitle.Text = "Starter Checklist"
+checklistTitle.Parent = statusFrame
+
+local checklistText = Instance.new("TextLabel")
+checklistText.Size = UDim2.fromOffset(410, 95)
+checklistText.Position = UDim2.fromOffset(10, 150)
+checklistText.BackgroundTransparency = 1
+checklistText.TextXAlignment = Enum.TextXAlignment.Left
+checklistText.TextYAlignment = Enum.TextYAlignment.Top
+checklistText.TextWrapped = true
+checklistText.Font = Enum.Font.Gotham
+checklistText.TextColor3 = Color3.fromRGB(223, 228, 242)
+checklistText.TextSize = 14
+checklistText.Text = "- [ ] Claim a booth"
+checklistText.Parent = statusFrame
+
 local messageText = Instance.new("TextLabel")
+messageText.Size = UDim2.fromOffset(410, 50)
+messageText.Position = UDim2.fromOffset(10, 252)
 messageText.BackgroundTransparency = 1
-messageText.Size = UDim2.fromOffset(410, 58)
-messageText.Position = UDim2.fromOffset(10, 186)
 messageText.TextXAlignment = Enum.TextXAlignment.Left
 messageText.TextWrapped = true
 messageText.Font = Enum.Font.GothamSemibold
 messageText.TextColor3 = Color3.fromRGB(176, 245, 196)
 messageText.TextSize = 14
-messageText.Text = "Tip: Stall signs are minimal; details are here in the manager panel."
+messageText.Text = "Tip: follow the starter checklist for bonus coins."
 messageText.Parent = statusFrame
 
 local managerFrame = Instance.new("Frame")
-managerFrame.Size = UDim2.fromOffset(370, 255)
+managerFrame.Name = "ManagerPanel"
 managerFrame.Position = UDim2.new(1, 14, 0, 0)
+managerFrame.Size = UDim2.fromOffset(340, 310)
 managerFrame.BackgroundColor3 = Color3.fromRGB(28, 24, 40)
-managerFrame.BackgroundTransparency = 0.10
+managerFrame.BackgroundTransparency = 0.12
 managerFrame.Visible = false
 managerFrame.Parent = statusFrame
+
 local managerCorner = Instance.new("UICorner")
 managerCorner.CornerRadius = UDim.new(0, 10)
 managerCorner.Parent = managerFrame
 
 local managerTitle = Instance.new("TextLabel")
-managerTitle.BackgroundTransparency = 1
-managerTitle.Size = UDim2.fromOffset(350, 22)
+managerTitle.Size = UDim2.fromOffset(320, 24)
 managerTitle.Position = UDim2.fromOffset(10, 8)
+managerTitle.BackgroundTransparency = 1
 managerTitle.TextXAlignment = Enum.TextXAlignment.Left
 managerTitle.Font = Enum.Font.GothamBold
 managerTitle.TextColor3 = Color3.fromRGB(246, 214, 255)
@@ -80,107 +108,134 @@ managerTitle.TextSize = 18
 managerTitle.Text = "Stall Manager"
 managerTitle.Parent = managerFrame
 
-local function makeButton(text, x, y, color, width)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.fromOffset(width or 175, 30)
-	b.Position = UDim2.fromOffset(x, y)
-	b.BackgroundColor3 = color
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 13
-	b.Text = text
-	b.Parent = managerFrame
-	return b
+local function makeButton(text, x, y, width, color)
+	local button = Instance.new("TextButton")
+	button.Size = UDim2.fromOffset(width or 155, 32)
+	button.Position = UDim2.fromOffset(x, y)
+	button.BackgroundColor3 = color
+	button.TextColor3 = Color3.fromRGB(255, 255, 255)
+	button.Font = Enum.Font.GothamBold
+	button.Text = text
+	button.TextSize = 13
+	button.Parent = managerFrame
+	return button
 end
 
-local themeButton = makeButton("Switch Booth Theme", 10, 36, Color3.fromRGB(103, 108, 197))
-local cycleButton = makeButton("Cycle Product", 185, 36, Color3.fromRGB(87, 88, 184))
-
-local restockButton = makeButton("Restock", 10, 70, Color3.fromRGB(70, 145, 91))
-local capButton = makeButton("Upgrade Stock", 185, 70, Color3.fromRGB(173, 106, 62))
-
-local marketingButton = makeButton("Upgrade Marketing", 10, 104, Color3.fromRGB(187, 83, 112))
-local qualityButton = makeButton("Upgrade Quality", 185, 104, Color3.fromRGB(124, 109, 193))
-
-local unlockTierButton = makeButton("Unlock Next Booth Tier", 10, 138, Color3.fromRGB(58, 140, 193), 350)
-local prestigeButton = makeButton("Prestige Reset", 10, 172, Color3.fromRGB(170, 70, 190), 350)
+local themeButton = makeButton("Switch Theme", 10, 40, 155, Color3.fromRGB(98, 108, 188))
+local cycleButton = makeButton("Cycle Product", 175, 40, 155, Color3.fromRGB(87, 88, 184))
+local restockButton = makeButton("Restock", 10, 80, 155, Color3.fromRGB(70, 145, 91))
+local setPriceButton = makeButton("Set Price", 175, 80, 155, Color3.fromRGB(95, 145, 196))
+local capButton = makeButton("Upgrade Stock", 10, 120, 155, Color3.fromRGB(173, 106, 62))
+local marketingButton = makeButton("Upgrade Marketing", 175, 120, 155, Color3.fromRGB(187, 83, 112))
+local qualityButton = makeButton("Upgrade Quality", 10, 160, 155, Color3.fromRGB(124, 109, 193))
 
 local priceBox = Instance.new("TextBox")
-priceBox.Size = UDim2.fromOffset(110, 30)
-priceBox.Position = UDim2.fromOffset(10, 208)
+priceBox.Size = UDim2.fromOffset(155, 32)
+priceBox.Position = UDim2.fromOffset(175, 160)
 priceBox.BackgroundColor3 = Color3.fromRGB(38, 38, 56)
 priceBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-priceBox.PlaceholderText = "Set Price"
+priceBox.PlaceholderText = "Enter price"
 priceBox.ClearTextOnFocus = false
 priceBox.Font = Enum.Font.Gotham
-priceBox.TextSize = 13
+priceBox.TextSize = 14
 priceBox.Parent = managerFrame
 
-local setPriceButton = makeButton("Apply Price", 128, 208, Color3.fromRGB(95, 145, 196), 232)
-
 local managerInfo = Instance.new("TextLabel")
+managerInfo.Size = UDim2.fromOffset(320, 96)
+managerInfo.Position = UDim2.fromOffset(10, 202)
 managerInfo.BackgroundTransparency = 1
-managerInfo.Size = UDim2.fromOffset(410, 24)
-managerInfo.Position = UDim2.fromOffset(0, 246)
 managerInfo.TextXAlignment = Enum.TextXAlignment.Left
+managerInfo.TextYAlignment = Enum.TextYAlignment.Top
+managerInfo.TextWrapped = true
 managerInfo.Font = Enum.Font.Gotham
-managerInfo.TextSize = 12
+managerInfo.TextSize = 13
 managerInfo.TextColor3 = Color3.fromRGB(220, 220, 240)
-managerInfo.Text = ""
-managerInfo.Parent = statusFrame
+managerInfo.Text = "Claim a booth to start setup."
+managerInfo.Parent = managerFrame
 
 local function invokeAction(action, payload)
 	local ok, result = pcall(function()
 		return vendorActionRemote:InvokeServer(action, payload)
 	end)
-	if ok and type(result) == "table" and result.message then
-		messageText.Text = result.message
+	if ok and type(result) == "table" then
+		if result.message then
+			messageText.Text = result.message
+		end
 	else
 		messageText.Text = "Action failed. Try again."
 	end
 end
 
+local function renderChecklist(payload)
+	local entries = payload.setupChecklist or {}
+	local lines = {}
+	for _, item in ipairs(entries) do
+		local marker = item.done and "[x]" or "[ ]"
+		table.insert(lines, marker .. " " .. item.label)
+	end
+	if #lines == 0 then
+		table.insert(lines, "[ ] Claim a booth")
+	end
+	checklistText.Text = table.concat(lines, "\n")
+end
+
 local function updateHud(payload)
 	local lines = {}
-	table.insert(lines, "Coins: " .. tostring(payload.coins or 0) .. "   Reputation: " .. tostring(math.floor(payload.reputation or 0)))
-	table.insert(lines, "Prestige: " .. tostring(payload.prestigePoints or 0) .. "   Lifetime: " .. tostring(payload.totalEarnings or 0))
-	table.insert(lines, "Festival: " .. tostring(payload.seasonName or "N/A"))
-	table.insert(lines, "")
-	table.insert(lines, "My Stall: " .. tostring(payload.stallName or "Unclaimed"))
+	table.insert(lines, "Coins: " .. tostring(payload.coins or 0))
+	table.insert(lines, "Reputation: " .. tostring(math.floor(payload.reputation or 0)))
+	table.insert(lines, "Season Event: " .. tostring(payload.seasonName or "N/A"))
+	table.insert(lines, "Stall: " .. tostring(payload.stallName or "Unclaimed"))
 
 	if payload.productName then
-		table.insert(lines, "Theme: " .. tostring(payload.boothTheme or "All") .. "   Item: " .. payload.productName)
-		table.insert(lines, "Price: " .. tostring(payload.price) .. " (base " .. tostring(payload.basePrice) .. ")")
-		table.insert(lines, "Stock: " .. tostring(payload.stock) .. "/" .. tostring(payload.maxStock) .. "   Sales: " .. tostring(payload.salesCount))
+		table.insert(lines, "Theme: " .. tostring(payload.themeName or "All"))
+		table.insert(lines, "Product: " .. payload.productName)
+		table.insert(lines, "Price: " .. tostring(payload.price) .. " | Stock: " .. tostring(payload.stock) .. "/" .. tostring(payload.maxStock))
 		managerFrame.Visible = true
 		priceBox.Text = tostring(payload.price or "")
+		managerInfo.Text = string.format(
+			"Setup progress: %d/%d\nStock upgrade: %s | Marketing: %s | Quality: %s\nEach checklist step rewards +%d coins.",
+			tonumber(payload.setupCompleted or 0),
+			tonumber(payload.setupTotal or 0),
+			tostring(payload.stockUpgradeCost or "-"),
+			tostring(payload.marketingUpgradeCost or "-"),
+			tostring(payload.qualityUpgradeCost or "-"),
+			tonumber(payload.setupReward or 35)
+		)
 	else
-		table.insert(lines, "Claim a stall and open Manage Stall.")
 		managerFrame.Visible = false
 	end
 
 	statusText.Text = table.concat(lines, "\n")
-
-	local nextTierCost = payload.nextTierCost and tostring(payload.nextTierCost) or "MAX"
-	managerInfo.Text = "Next booth tier cost: " .. nextTierCost .. " | Prestige requirement: " .. tostring(payload.prestigeMinEarnings or "?")
+	renderChecklist(payload)
 
 	if payload.message and payload.message ~= "" then
 		messageText.Text = payload.message
 	end
-
 	if payload.openManager then
 		managerFrame.Visible = true
 	end
 end
 
-themeButton.MouseButton1Click:Connect(function() invokeAction("cycleBoothTheme") end)
-cycleButton.MouseButton1Click:Connect(function() invokeAction("cycleProduct") end)
-restockButton.MouseButton1Click:Connect(function() invokeAction("restock") end)
-capButton.MouseButton1Click:Connect(function() invokeAction("upgradeCapacity") end)
-marketingButton.MouseButton1Click:Connect(function() invokeAction("upgradeMarketing") end)
-qualityButton.MouseButton1Click:Connect(function() invokeAction("upgradeQuality") end)
-unlockTierButton.MouseButton1Click:Connect(function() invokeAction("unlockBoothTier") end)
-prestigeButton.MouseButton1Click:Connect(function() invokeAction("prestige") end)
-setPriceButton.MouseButton1Click:Connect(function() invokeAction("setPrice", { price = priceBox.Text }) end)
+themeButton.MouseButton1Click:Connect(function()
+	invokeAction("cycleTheme")
+end)
+cycleButton.MouseButton1Click:Connect(function()
+	invokeAction("cycleProduct")
+end)
+restockButton.MouseButton1Click:Connect(function()
+	invokeAction("restock")
+end)
+setPriceButton.MouseButton1Click:Connect(function()
+	invokeAction("setPrice", { price = priceBox.Text })
+end)
+capButton.MouseButton1Click:Connect(function()
+	invokeAction("upgradeCapacity")
+end)
+marketingButton.MouseButton1Click:Connect(function()
+	invokeAction("upgradeMarketing")
+end)
+qualityButton.MouseButton1Click:Connect(function()
+	invokeAction("upgradeQuality")
+end)
 
 vendorStatusRemote.OnClientEvent:Connect(updateHud)
