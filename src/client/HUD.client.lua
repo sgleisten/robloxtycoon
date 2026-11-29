@@ -1,5 +1,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -25,7 +26,7 @@ statusCorner.CornerRadius = UDim.new(0, 10)
 statusCorner.Parent = statusFrame
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.fromOffset(410, 28)
+title.Size = UDim2.fromOffset(260, 28)
 title.Position = UDim2.fromOffset(10, 8)
 title.BackgroundTransparency = 1
 title.TextXAlignment = Enum.TextXAlignment.Left
@@ -34,6 +35,16 @@ title.TextColor3 = Color3.fromRGB(255, 228, 173)
 title.TextSize = 20
 title.Text = "Holiday Craft Fair Tycoon"
 title.Parent = statusFrame
+
+local openManagerButton = Instance.new("TextButton")
+openManagerButton.Size = UDim2.fromOffset(140, 28)
+openManagerButton.Position = UDim2.fromOffset(280, 8)
+openManagerButton.BackgroundColor3 = Color3.fromRGB(72, 92, 176)
+openManagerButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+openManagerButton.Font = Enum.Font.GothamBold
+openManagerButton.TextSize = 13
+openManagerButton.Text = "Open Manager [M]"
+openManagerButton.Parent = statusFrame
 
 local statusText = Instance.new("TextLabel")
 statusText.Size = UDim2.fromOffset(410, 90)
@@ -86,19 +97,20 @@ messageText.Parent = statusFrame
 
 local managerFrame = Instance.new("Frame")
 managerFrame.Name = "ManagerPanel"
-managerFrame.Position = UDim2.new(1, 14, 0, 0)
-managerFrame.Size = UDim2.fromOffset(340, 310)
+managerFrame.AnchorPoint = Vector2.new(1, 0)
+managerFrame.Position = UDim2.new(1, -16, 0, 16)
+managerFrame.Size = UDim2.fromOffset(330, 300)
 managerFrame.BackgroundColor3 = Color3.fromRGB(28, 24, 40)
 managerFrame.BackgroundTransparency = 0.12
 managerFrame.Visible = false
-managerFrame.Parent = statusFrame
+managerFrame.Parent = screenGui
 
 local managerCorner = Instance.new("UICorner")
 managerCorner.CornerRadius = UDim.new(0, 10)
 managerCorner.Parent = managerFrame
 
 local managerTitle = Instance.new("TextLabel")
-managerTitle.Size = UDim2.fromOffset(320, 24)
+managerTitle.Size = UDim2.fromOffset(230, 24)
 managerTitle.Position = UDim2.fromOffset(10, 8)
 managerTitle.BackgroundTransparency = 1
 managerTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -108,9 +120,19 @@ managerTitle.TextSize = 18
 managerTitle.Text = "Stall Manager"
 managerTitle.Parent = managerFrame
 
+local closeManagerButton = Instance.new("TextButton")
+closeManagerButton.Size = UDim2.fromOffset(80, 24)
+closeManagerButton.Position = UDim2.fromOffset(240, 8)
+closeManagerButton.BackgroundColor3 = Color3.fromRGB(121, 62, 76)
+closeManagerButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeManagerButton.Font = Enum.Font.GothamBold
+closeManagerButton.TextSize = 12
+closeManagerButton.Text = "Close"
+closeManagerButton.Parent = managerFrame
+
 local function makeButton(text, x, y, width, color)
 	local button = Instance.new("TextButton")
-	button.Size = UDim2.fromOffset(width or 155, 32)
+	button.Size = UDim2.fromOffset(width or 150, 32)
 	button.Position = UDim2.fromOffset(x, y)
 	button.BackgroundColor3 = color
 	button.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -121,17 +143,17 @@ local function makeButton(text, x, y, width, color)
 	return button
 end
 
-local themeButton = makeButton("Switch Theme", 10, 40, 155, Color3.fromRGB(98, 108, 188))
-local cycleButton = makeButton("Cycle Product", 175, 40, 155, Color3.fromRGB(87, 88, 184))
-local restockButton = makeButton("Restock", 10, 80, 155, Color3.fromRGB(70, 145, 91))
-local setPriceButton = makeButton("Set Price", 175, 80, 155, Color3.fromRGB(95, 145, 196))
-local capButton = makeButton("Upgrade Stock", 10, 120, 155, Color3.fromRGB(173, 106, 62))
-local marketingButton = makeButton("Upgrade Marketing", 175, 120, 155, Color3.fromRGB(187, 83, 112))
-local qualityButton = makeButton("Upgrade Quality", 10, 160, 155, Color3.fromRGB(124, 109, 193))
+local themeButton = makeButton("Switch Theme", 10, 40, 150, Color3.fromRGB(98, 108, 188))
+local cycleButton = makeButton("Cycle Product", 170, 40, 150, Color3.fromRGB(87, 88, 184))
+local restockButton = makeButton("Restock", 10, 80, 150, Color3.fromRGB(70, 145, 91))
+local setPriceButton = makeButton("Set Price", 170, 80, 150, Color3.fromRGB(95, 145, 196))
+local capButton = makeButton("Upgrade Stock", 10, 120, 150, Color3.fromRGB(173, 106, 62))
+local marketingButton = makeButton("Upgrade Marketing", 170, 120, 150, Color3.fromRGB(187, 83, 112))
+local qualityButton = makeButton("Upgrade Quality", 10, 160, 150, Color3.fromRGB(124, 109, 193))
 
 local priceBox = Instance.new("TextBox")
-priceBox.Size = UDim2.fromOffset(155, 32)
-priceBox.Position = UDim2.fromOffset(175, 160)
+priceBox.Size = UDim2.fromOffset(150, 32)
+priceBox.Position = UDim2.fromOffset(170, 160)
 priceBox.BackgroundColor3 = Color3.fromRGB(38, 38, 56)
 priceBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 priceBox.PlaceholderText = "Enter price"
@@ -141,8 +163,8 @@ priceBox.TextSize = 14
 priceBox.Parent = managerFrame
 
 local managerInfo = Instance.new("TextLabel")
-managerInfo.Size = UDim2.fromOffset(320, 96)
-managerInfo.Position = UDim2.fromOffset(10, 202)
+managerInfo.Size = UDim2.fromOffset(310, 96)
+managerInfo.Position = UDim2.fromOffset(10, 198)
 managerInfo.BackgroundTransparency = 1
 managerInfo.TextXAlignment = Enum.TextXAlignment.Left
 managerInfo.TextYAlignment = Enum.TextYAlignment.Top
@@ -153,12 +175,14 @@ managerInfo.TextColor3 = Color3.fromRGB(220, 220, 240)
 managerInfo.Text = "Claim a booth to start setup."
 managerInfo.Parent = managerFrame
 
+local hasStall = false
+
 local function setButtonsEnabled(enabled)
 	local alpha = enabled and 0 or 0.45
-	local function apply(btn)
-		btn.AutoButtonColor = enabled
-		btn.Active = enabled
-		btn.BackgroundTransparency = alpha
+	local function apply(button)
+		button.Active = enabled
+		button.AutoButtonColor = enabled
+		button.BackgroundTransparency = alpha
 	end
 	apply(themeButton)
 	apply(cycleButton)
@@ -167,20 +191,21 @@ local function setButtonsEnabled(enabled)
 	apply(capButton)
 	apply(marketingButton)
 	apply(qualityButton)
-
 	priceBox.Active = enabled
-	priceBox.ClearTextOnFocus = false
 	priceBox.BackgroundTransparency = enabled and 0 or 0.35
+end
+
+local function setManagerVisible(visible)
+	managerFrame.Visible = visible
+	openManagerButton.Text = visible and "Hide Manager [M]" or "Open Manager [M]"
 end
 
 local function invokeAction(action, payload)
 	local ok, result = pcall(function()
 		return vendorActionRemote:InvokeServer(action, payload)
 	end)
-	if ok and type(result) == "table" then
-		if result.message then
-			messageText.Text = result.message
-		end
+	if ok and type(result) == "table" and result.message then
+		messageText.Text = result.message
 	else
 		messageText.Text = "Action failed. Try again."
 	end
@@ -206,14 +231,13 @@ local function updateHud(payload)
 	table.insert(lines, "Season Event: " .. tostring(payload.seasonName or "N/A"))
 	table.insert(lines, "Stall: " .. tostring(payload.stallName or "Unclaimed"))
 
-	local hasStall = payload.productName ~= nil
+	hasStall = payload.productName ~= nil
 	if hasStall then
 		table.insert(lines, "Theme: " .. tostring(payload.themeName or "All"))
 		table.insert(lines, "Product: " .. payload.productName)
 		table.insert(lines, "Price: " .. tostring(payload.price) .. " | Stock: " .. tostring(payload.stock) .. "/" .. tostring(payload.maxStock))
-		managerFrame.Visible = true
 		priceBox.Text = tostring(payload.price or "")
-		setButtonsEnabled(true)
+		managerTitle.Text = "Stall Manager - " .. tostring(payload.stallName or "My Stall")
 		managerInfo.Text = string.format(
 			"Setup progress: %d/%d\nStock upgrade: %s | Marketing: %s | Quality: %s\nEach checklist step rewards +%d coins.",
 			tonumber(payload.setupCompleted or 0),
@@ -223,10 +247,11 @@ local function updateHud(payload)
 			tostring(payload.qualityUpgradeCost or "-"),
 			tonumber(payload.setupReward or 35)
 		)
+		setButtonsEnabled(true)
 	else
-		managerFrame.Visible = true
+		managerTitle.Text = "Stall Manager"
+		managerInfo.Text = "Claim a booth first. Manager actions unlock after claiming."
 		setButtonsEnabled(false)
-		managerInfo.Text = "Claim a booth first. Then buttons unlock automatically."
 	end
 
 	statusText.Text = table.concat(lines, "\n")
@@ -236,9 +261,34 @@ local function updateHud(payload)
 		messageText.Text = payload.message
 	end
 	if payload.openManager then
-		managerFrame.Visible = true
+		setManagerVisible(true)
 	end
 end
+
+openManagerButton.MouseButton1Click:Connect(function()
+	if not hasStall then
+		messageText.Text = "Claim a booth first, then open manager."
+		return
+	end
+	setManagerVisible(not managerFrame.Visible)
+end)
+
+closeManagerButton.MouseButton1Click:Connect(function()
+	setManagerVisible(false)
+end)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.M then
+		if hasStall then
+			setManagerVisible(not managerFrame.Visible)
+		else
+			messageText.Text = "Claim a booth first, then open manager."
+		end
+	end
+end)
 
 themeButton.MouseButton1Click:Connect(function()
 	invokeAction("cycleTheme")
@@ -262,4 +312,6 @@ qualityButton.MouseButton1Click:Connect(function()
 	invokeAction("upgradeQuality")
 end)
 
+setManagerVisible(false)
+setButtonsEnabled(false)
 vendorStatusRemote.OnClientEvent:Connect(updateHud)
