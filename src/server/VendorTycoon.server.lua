@@ -5,6 +5,7 @@ local DataStoreService = game:GetService("DataStoreService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Products = require(Shared:WaitForChild("Products"))
+local Regions = require(Shared:WaitForChild("Regions"))
 
 local remotesFolder = ReplicatedStorage:WaitForChild("Remotes")
 
@@ -60,6 +61,7 @@ local seasonChangedAt = os.clock()
 
 local setupSteps = {
 	{ id = "claim", label = "Claim a booth" },
+	{ id = "business", label = "Create business profile" },
 	{ id = "theme", label = "Pick booth theme" },
 	{ id = "product", label = "Choose product" },
 	{ id = "restock", label = "Restock inventory" },
@@ -110,6 +112,40 @@ local function getProductSummary()
 		})
 	end
 	return summary
+end
+
+local function getRegionSummary()
+	local summary = {}
+	for _, region in ipairs(Regions) do
+		table.insert(summary, {
+			id = region.id,
+			name = region.name,
+			description = region.description,
+		})
+	end
+	return summary
+end
+
+local function getStallsOverview()
+	local orderedIds = {}
+	for stallId, _ in pairs(stalls) do
+		table.insert(orderedIds, stallId)
+	end
+	table.sort(orderedIds)
+
+	local overview = {}
+	for _, stallId in ipairs(orderedIds) do
+		local stall = stalls[stallId]
+		table.insert(overview, {
+			id = stall.id,
+			name = stall.themeName,
+			available = stall.owner == nil,
+			ownerName = stall.owner and stall.owner.DisplayName or "Available",
+			stock = stall.stock,
+			maxStock = stall.maxStock,
+		})
+	end
+	return overview
 end
 
 local function getThemeIndex(themeName)
@@ -229,11 +265,15 @@ local function sendStatus(player, message, openManager)
 		coins = state.coins,
 		totalEarnings = state.totalEarnings,
 		reputation = state.reputation,
+		businessName = state.businessName,
+		selectedRegion = state.selectedRegion,
 		seasonName = season.name,
 		seasonDemandBonus = season.demandBonus,
 		message = message or "",
 		openManager = openManager == true,
 		products = getProductSummary(),
+		regions = getRegionSummary(),
+		stallsOverview = getStallsOverview(),
 		setupChecklist = checklist,
 		setupCompleted = completedCount,
 		setupTotal = #setupSteps,
@@ -319,6 +359,38 @@ local function requireOwnership(player)
 	return stall
 end
 
+local function claimStallForPlayer(player, stall)
+	local state = playerStates[player]
+	if not state then
+		return false, "Player state unavailable."
+	end
+
+	if stall.owner and stall.owner ~= player then
+		return false, "This stall is already taken."
+	end
+
+	local oldStall = getStallForPlayer(player)
+	if oldStall and oldStall ~= stall then
+		releaseStall(oldStall)
+	end
+
+	if stall.owner ~= player then
+		stall.owner = player
+		stall.stock = math.max(2, math.floor(stall.maxStock * 0.4))
+		stall.price = Products[stall.productIndex].basePrice
+		state.stallId = stall.id
+		updateBillboard(stall)
+	end
+
+	local bonus = completeSetupStep(player, "claim")
+	local claimMsg = "Booth claimed! Step 2: create your business profile."
+	if bonus then
+		claimMsg = claimMsg .. " (+35 coins)"
+	end
+	sendStatus(player, claimMsg, true)
+	return true, claimMsg
+end
+
 local function tryLoadPlayerData(player)
 	if not dataStore then
 		return nil
@@ -344,6 +416,8 @@ local function savePlayerData(player)
 		coins = state.coins,
 		totalEarnings = state.totalEarnings,
 		reputation = state.reputation,
+		businessName = state.businessName,
+		selectedRegion = state.selectedRegion,
 	}
 	pcall(function()
 		dataStore:SetAsync("player_" .. player.UserId, payload)
@@ -470,91 +544,64 @@ local function buildStall(stallId, position, themeName, defaultProductIndex)
 	stalls[stallId] = stall
 	updateBillboard(stall)
 
-	promptClaim.Triggered:Connect(function(player)
-		local state = playerStates[player]
-		if not state then
-			return
-		end
-		if stall.owner and stall.owner ~= player then
-			sendStatus(player, "This stall is already taken.")
-			return
-		end
-		local oldStall = getStallForPlayer(player)
-		if oldStall and oldStall ~= stall then
-			releaseStall(oldStall)
-		end
-		if stall.owner ~= player then
-			stall.owner = player
-			-- Hotfix: start partially stocked so Restock has immediate purpose.
-			stall.stock = math.max(2, math.floor(stall.maxStock * 0.4))
-			stall.price = Products[stall.productIndex].basePrice
-			state.stallId = stall.id
-			updateBillboard(stall)
-		end
-		local bonus = completeSetupStep(player, "claim")
-		local claimMsg = "Booth claimed! Step 2: pick a booth theme."
-		if bonus then
-			claimMsg = claimMsg .. " (+35 coins)"
-		end
-		sendStatus(player, claimMsg, true)
+	promptClaim.Triggered:Connect(function(plr)
+		claimStallForPlayer(plr, stall)
 	end)
 
-	promptManage.Triggered:Connect(function(player)
-		if stall.owner ~= player then
-			sendStatus(player, "Only the owner can manage this stall.")
+	promptManage.Triggered:Connect(function(plr)
+		if stall.owner ~= plr then
+			sendStatus(plr, "Only the owner can manage this stall.")
 			return
 		end
-		sendStatus(player, "Setup checklist is in your manager panel.", true)
+		sendStatus(plr, "Setup checklist is in your manager panel.", true)
 	end)
 
-	promptLeave.Triggered:Connect(function(player)
-		if stall.owner ~= player then
-			sendStatus(player, "You do not own this stall.")
+	promptLeave.Triggered:Connect(function(plr)
+		if stall.owner ~= plr then
+			sendStatus(plr, "You do not own this stall.")
 			return
 		end
 		releaseStall(stall)
 	end)
 
-	promptBrowse.Triggered:Connect(function(player)
+	promptBrowse.Triggered:Connect(function(plr)
 		if not stall.owner then
-			sendStatus(player, "This stall is available for claiming.")
+			sendStatus(plr, "This stall is available for claiming.")
 			return
 		end
-		if stall.owner == player then
-			sendStatus(player, "That is your own stall.")
+		if stall.owner == plr then
+			sendStatus(plr, "That is your own stall.")
 			return
 		end
 
-		local buyerState = playerStates[player]
+		local buyerState = playerStates[plr]
 		local sellerState = playerStates[stall.owner]
 		if not buyerState or not sellerState then
 			return
 		end
 		if stall.stock <= 0 then
-			sendStatus(player, "This vendor is currently out of stock.")
+			sendStatus(plr, "This vendor is currently out of stock.")
 			return
 		end
 		if buyerState.coins < stall.price then
-			sendStatus(player, "Not enough coins to buy from this vendor.")
+			sendStatus(plr, "Not enough coins to buy from this vendor.")
 			return
 		end
 
-		setCoins(player, buyerState.coins - stall.price)
+		setCoins(plr, buyerState.coins - stall.price)
 		setCoins(stall.owner, sellerState.coins + stall.price)
 		stall.stock -= 1
 		stall.salesCount += 1
 		sellerState.totalEarnings += stall.price
 		setReputation(stall.owner, sellerState.reputation + 0.05)
-
 		updateBillboard(stall)
 
 		local firstSaleBonus = completeSetupStep(stall.owner, "firstSale")
-		local sellerMessage = player.DisplayName .. " purchased from your stall."
+		local sellerMessage = plr.DisplayName .. " purchased from your stall."
 		if firstSaleBonus then
 			sellerMessage = sellerMessage .. " First sale complete! (+35 coins)"
 		end
-
-		sendStatus(player, "Purchase complete! Enjoy your " .. Products[stall.productIndex].name .. ".")
+		sendStatus(plr, "Purchase complete! Enjoy your " .. Products[stall.productIndex].name .. ".")
 		sendStatus(stall.owner, sellerMessage)
 	end)
 end
@@ -583,13 +630,53 @@ createMap()
 
 vendorActionRemote.OnServerInvoke = function(player, action, params)
 	params = params or {}
-	local stall = requireOwnership(player)
-	if not stall then
-		return { ok = false, message = "You need to claim a stall first." }
-	end
 	local state = playerStates[player]
 	if not state then
 		return { ok = false, message = "Player state unavailable." }
+	end
+
+	if action == "claimSpecificStall" then
+		local stallId = tonumber(params.stallId)
+		if not stallId then
+			return { ok = false, message = "Choose a valid booth." }
+		end
+		local targetStall = stalls[stallId]
+		if not targetStall then
+			return { ok = false, message = "That booth does not exist." }
+		end
+		local ok, msg = claimStallForPlayer(player, targetStall)
+		return { ok = ok, message = msg }
+
+	elseif action == "setBusinessProfile" then
+		local businessName = tostring(params.businessName or ""):gsub("^%s*(.-)%s*$", "%1")
+		local regionId = tostring(params.regionId or "")
+		if businessName == "" then
+			return { ok = false, message = "Enter a business name first." }
+		end
+		local foundRegion
+		for _, region in ipairs(Regions) do
+			if region.id == regionId then
+				foundRegion = region
+				break
+			end
+		end
+		if not foundRegion then
+			return { ok = false, message = "Choose a valid region." }
+		end
+		state.businessName = businessName
+		state.selectedRegion = regionId
+		local bonus = completeSetupStep(player, "business")
+		local msg = "Business profile saved: " .. businessName .. " (" .. foundRegion.name .. ")"
+		if bonus then
+			msg = msg .. " (+35 coins)"
+		end
+		sendStatus(player, msg)
+		return { ok = true, message = msg }
+	end
+
+	local stall = requireOwnership(player)
+	if not stall then
+		return { ok = false, message = "You need to claim a stall first." }
 	end
 
 	if action == "cycleTheme" then
@@ -626,17 +713,13 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 		local product = Products[stall.productIndex]
 		local requestedPrice = tonumber(params.price)
 		if not requestedPrice then
-			local msg = "Set Price failed: enter a number first."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Enter a valid numeric price." }
 		end
 		local minPrice = math.max(1, product.basePrice - Config.PRICE_DISCOUNT_CAP)
 		local maxPrice = product.basePrice + Config.PRICE_BONUS_CAP
 		requestedPrice = math.floor(requestedPrice)
 		if requestedPrice < minPrice or requestedPrice > maxPrice then
-			local msg = string.format("Set Price failed: choose %d to %d.", minPrice, maxPrice)
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = string.format("Price must be between %d and %d.", minPrice, maxPrice) }
 		end
 		stall.price = requestedPrice
 		updateBillboard(stall)
@@ -650,17 +733,13 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "restock" then
 		if stall.stock >= stall.maxStock then
-			local msg = "Restock skipped: inventory is already full."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Stock is already full." }
 		end
 		local product = Products[stall.productIndex]
 		local units = math.min(Config.RESTOCK_BATCH, stall.maxStock - stall.stock)
 		local totalCost = units * product.restockCost
 		if state.coins < totalCost then
-			local msg = "Restock failed: not enough coins."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Not enough coins to restock." }
 		end
 		setCoins(player, state.coins - totalCost)
 		stall.stock += units
@@ -675,15 +754,11 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "upgradeCapacity" then
 		if stall.capacityLevel >= Config.MAX_STOCK_LEVEL then
-			local msg = "Upgrade failed: stock capacity already max."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Capacity is already max level." }
 		end
 		local cost = getUpgradeCost(stall.capacityLevel, Config.STOCK_LEVEL_COST_MULTIPLIER)
 		if state.coins < cost then
-			local msg = "Upgrade failed: not enough coins."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Not enough coins for this upgrade." }
 		end
 		setCoins(player, state.coins - cost)
 		stall.capacityLevel += 1
@@ -694,15 +769,11 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "upgradeMarketing" then
 		if stall.marketingLevel >= Config.MAX_MARKETING_LEVEL then
-			local msg = "Upgrade failed: marketing already max."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Marketing is already max level." }
 		end
 		local cost = getUpgradeCost(stall.marketingLevel, Config.MARKETING_LEVEL_COST_MULTIPLIER)
 		if state.coins < cost then
-			local msg = "Upgrade failed: not enough coins."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Not enough coins for this upgrade." }
 		end
 		setCoins(player, state.coins - cost)
 		stall.marketingLevel += 1
@@ -712,15 +783,11 @@ vendorActionRemote.OnServerInvoke = function(player, action, params)
 
 	elseif action == "upgradeQuality" then
 		if stall.qualityLevel >= Config.MAX_QUALITY_LEVEL then
-			local msg = "Upgrade failed: quality already max."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Product quality is already max level." }
 		end
 		local cost = getUpgradeCost(stall.qualityLevel, Config.QUALITY_LEVEL_COST_MULTIPLIER)
 		if state.coins < cost then
-			local msg = "Upgrade failed: not enough coins."
-			sendStatus(player, msg)
-			return { ok = false, message = msg }
+			return { ok = false, message = "Not enough coins for this upgrade." }
 		end
 		setCoins(player, state.coins - cost)
 		stall.qualityLevel += 1
@@ -750,12 +817,7 @@ task.spawn(function()
 				if state then
 					local seasonBonus = seasonStates[activeSeasonIndex].demandBonus
 					local pricePressure = (stall.price - product.basePrice) / math.max(1, product.basePrice)
-					local demandScore = product.baseDemand
-						+ (stall.marketingLevel * 0.08)
-						+ (stall.qualityLevel * 0.06)
-						+ seasonBonus
-						- (pricePressure * 0.72)
-						+ math.random() * 0.26
+					local demandScore = product.baseDemand + (stall.marketingLevel * 0.08) + (stall.qualityLevel * 0.06) + seasonBonus - (pricePressure * 0.72) + math.random() * 0.26
 
 					if demandScore > 0.68 then
 						local unitsSold = math.min(stall.stock, math.max(1, math.floor(demandScore * 2)))
@@ -766,7 +828,6 @@ task.spawn(function()
 						setReputation(stall.owner, state.reputation + (0.03 * unitsSold))
 						setCoins(stall.owner, state.coins + revenue)
 						updateBillboard(stall)
-
 						local firstSaleBonus = completeSetupStep(stall.owner, "firstSale")
 						local msg = string.format("%d shoppers bought %d %s for %d coins.", unitsSold, unitsSold, product.name, revenue)
 						if firstSaleBonus then
@@ -810,8 +871,11 @@ Players.PlayerAdded:Connect(function(player)
 		stallId = nil,
 		totalEarnings = math.floor(totalEarnings),
 		reputation = startingReputation,
+		businessName = loadedData and loadedData.businessName or "",
+		selectedRegion = loadedData and loadedData.selectedRegion or "",
 		setup = {
 			claim = false,
+			business = loadedData and type(loadedData.businessName) == "string" and loadedData.businessName ~= "" or false,
 			theme = false,
 			product = false,
 			restock = false,
@@ -820,7 +884,7 @@ Players.PlayerAdded:Connect(function(player)
 		},
 	}
 
-	sendStatus(player, "Welcome! Step 1: claim a booth (look for green claim markers).")
+	sendStatus(player, "Welcome! Choose a booth, then create your business profile.")
 end)
 
 Players.PlayerRemoving:Connect(function(player)
